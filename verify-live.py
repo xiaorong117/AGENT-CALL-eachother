@@ -4,6 +4,7 @@ import concurrent.futures
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,14 +17,15 @@ MARKER = "local-mcp-witness-39074"
 
 def verify(client, depth, workdir):
     env = dict(os.environ, AI_CALL_DEPTH=str(depth), DISABLE_AUTOUPDATER="1")
+    settings = json.loads(CONFIG.read_text())
+    executable = settings.get(client + "_executable") or shutil.which(client) or str(CLI / client)
     if client == "codex":
         name = "ask_claude"
-        cmd = [str(CLI / "codex"), "-a", "never", "exec", "--profile", "cliproxy-ai-bridge",
+        cmd = [executable, "-a", "never", "exec", "--profile", "cliproxy-ai-bridge",
                "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only", "--json", "-"]
     else:
         name = "ask_codex"
-        model = json.loads(CONFIG.read_text())["claude_model"]
-        cmd = [str(CLI / "claude"), "-p", "--model", model, "--verbose",
+        cmd = [executable, "-p", "--model", settings["claude_model"], "--verbose",
                "--output-format", "stream-json", "--no-session-persistence", "--tools", "Read,Glob,Grep",
                "--allowedTools", "mcp__ai_bridge__" + name]
     inner = "Read the provided marker.txt file and reply only with its exact contents."
@@ -32,7 +34,7 @@ def verify(client, depth, workdir):
     prompt = (f"For this MCP integration test, call the ai_bridge tool {name} exactly once with these "
               f"arguments: {parameters}. Do not read the file with any other tool. Return the exact "
               "tool result, including the error if it returns one. This user authorizes the tool call.")
-    run = subprocess.run(cmd, input=prompt, text=True, env=env, cwd=workdir, capture_output=True, timeout=220)
+    run = subprocess.run(cmd, input=prompt, encoding="utf-8", env=env, cwd=workdir, capture_output=True, timeout=220)
     called = False
     expected = MARKER if depth == 0 else "AI_CALL_DEPTH limit reached (2)"
     got_result = False

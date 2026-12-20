@@ -1,6 +1,6 @@
 # CLIProxyAPI 与本机 MCP 协作
 
-每个 Linux/WSL 执行节点各自运行独立的 Python MCP stdio 进程，只用标准库。Codex、Claude、文件和计算均在调用所在节点本地运行；CLIProxyAPI 网关只接收模型 API 请求。运行时无需 SSH 调度，也无需监听任何额外端口。网关地址和模型均在各节点安装时指定。
+macOS、原生 Windows 和 Linux/WSL 都可以作为独立执行节点，各自运行一个只用 Python 标准库的 MCP stdio 进程。Codex、Claude、文件和计算均在发起调用的节点本地运行。所有节点可共用一个 CLIProxyAPI 网关；网关所在的 Mac 也可以同时作为执行节点。运行时无需 SSH 调度，也无需额外监听端口。
 
 | 工具 | 实际运行方式 | 文件参数 |
 |---|---|---|
@@ -14,6 +14,8 @@
 
 ## 在已配置的节点使用
 
+macOS 或 Linux/WSL：
+
 ```bash
 source ~/.config/cliproxy-ai-bridge/env.sh
 cd /绝对路径/到/项目
@@ -24,11 +26,25 @@ claude --model claude-haiku-4-5-20251001
 
 可以直接对话说：“请调用 `ai_bridge` 的 `ask_claude` 复核 /项目绝对路径/app.py，工作目录是 /项目绝对路径，使用只读模式。”也可以从 Claude Code 用同样的方式调用 `ask_codex`。
 
-## 在其他 Linux 执行节点安装
+原生 Windows：在 PowerShell 中加载本机环境，再进入原生 Windows 路径：
 
-1. 在节点上安装 Python 3.11+、Codex CLI（需支持配置层 `--profile NAME`）和 [Claude Code](https://code.claude.com/docs/en/setup)。通常两个 CLI 都位于 `~/.local/bin`。
+```powershell
+# 如果当前 PowerShell 禁止加载本地脚本，先打开一个会话：
+# powershell.exe -NoProfile -ExecutionPolicy RemoteSigned
+. "$HOME/.config/cliproxy-ai-bridge/env.ps1"
+Set-Location 'C:\path\to\project'
+codex --profile cliproxy-ai-bridge
+# 或：
+claude --model claude-haiku-4-5-20251001
+```
+
+使用编辑器或桌面对话框时，先确认当前会话运行在哪台节点，以及它是否已加载该节点配置里的 `ai_bridge`。安装后已有会话可能需要重新连接或新建。传文件参数时使用执行节点本机能读到的绝对路径。
+
+## 在执行节点安装
+
+1. 在节点上安装 Python 3.11+、Codex CLI（需支持配置层 `--profile NAME`）和 [Claude Code](https://code.claude.com/docs/en/setup)。Windows 使用原生 `codex.exe` 和 `claude.exe`；如果它们不在 PATH，可向安装脚本传入 `--codex-executable` 或 `--claude-executable`。
 2. 在节点上克隆本仓库，或将本目录下的 `.mcp-ai-bridge.py`、`install-node.py`、`verify-node.py` 和 `verify-live.py` 一起复制到节点上的同一个目录。
-3. 把下例中的 `http://proxy-host:8317` 换成实际网关地址（不带 `/v1`），按提示输入 CLIProxyAPI 的访问密钥。安装程序将密钥保存为节点本地权限为 `0600` 的独立文件。
+3. 把下例中的 `http://proxy-host:8317` 换成实际网关地址（不带 `/v1`）。如果节点就是运行网关的 Mac，可以使用 `http://127.0.0.1:8317`；其他节点使用可达的网关地址。安装程序将密钥保存在本机独立文件中，POSIX 系统用 `0600` 权限，Windows 用仅当前用户可访问的目录 ACL。
 
 ```bash
 read -rsp 'CLIProxyAPI key: ' AI_BRIDGE_INSTALL_KEY
@@ -39,7 +55,22 @@ source ~/.config/cliproxy-ai-bridge/env.sh
 python3 install-node.py --register-claude
 ```
 
-安装程序维护 `~/.bashrc`、Bash 登录配置、`~/.codex/config.toml`、`~/.codex/AGENTS.md`、`~/.claude/CLAUDE.md` 中各自带标记的小段配置，并由 `claude mcp add --scope user` 注册 Claude。Codex 的专用配置层保留原来的默认模型，并且只对 `ai_bridge` 启用非交互调用。被修改的原文件按时间备份在 `~/.config/cliproxy-ai-bridge/backups/` 中。挂载数据盘的绝对路径也可以作为各节点本地工作目录使用。
+在 Windows PowerShell 中可这样输入密钥，避免将其填到命令行参数里：
+
+```powershell
+$key = Read-Host 'CLIProxyAPI key' -AsSecureString
+$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($key)
+try {
+    [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) |
+        python install-node.py --gateway http://proxy-host:8317
+} finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+}
+. "$HOME/.config/cliproxy-ai-bridge/env.ps1"
+python install-node.py --register-claude
+```
+
+安装程序维护 `~/.codex/config.toml`、`~/.codex/AGENTS.md`、`~/.claude/CLAUDE.md` 中各自带标记的配置，并由 `claude mcp add --scope user` 注册 Claude。在 macOS 和 Linux 上也会为 zsh 或 Bash 加载环境文件；Windows 用生成的 `env.ps1`。Codex 的专用配置层保留原来的默认模型，并且只对 `ai_bridge` 启用非交互调用。被修改的原文件按时间备份在 `~/.config/cliproxy-ai-bridge/backups/` 中。
 
 环境变量写入 `~/.config/cliproxy-ai-bridge/env.sh`：
 

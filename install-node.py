@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install on a Linux execution node. Read the gateway key from stdin."""
 import argparse
+import csv
 from datetime import datetime, timezone
 import json
 import os
@@ -40,6 +41,21 @@ case ":$PATH:" in
     *) export PATH="$HOME/.local/bin:$PATH" ;;
 esac
 """
+POWERSHELL_ENV = """# Dot-source in PowerShell on this execution node.
+$env:CLIPROXY_HOST = '@GATEWAY@'
+$env:OPENAI_BASE_URL = "$env:CLIPROXY_HOST/v1"
+$env:ANTHROPIC_BASE_URL = $env:CLIPROXY_HOST
+$env:NO_PROXY = '@NO_PROXY@'
+$bridgeKey = Join-Path $HOME '.config/cliproxy-ai-bridge/gateway.key'
+if (Test-Path -LiteralPath $bridgeKey) {
+    $env:CLIPROXY_API_KEY = (Get-Content -Raw -LiteralPath $bridgeKey).Trim()
+    $env:ANTHROPIC_AUTH_TOKEN = $env:CLIPROXY_API_KEY
+}
+$bridgeBin = Join-Path $HOME '.local/bin'
+if (($env:PATH -split ';') -notcontains $bridgeBin) {
+    $env:PATH = "$bridgeBin;$env:PATH"
+}
+"""
 RULES = """## Local model collaboration
 
 - For cross-model work, use the local `ai_bridge` MCP tools: `ask_codex`, `ask_claude`, and `ask_deepseek`. Do not delegate to the same agent you are running. No SSH or external orchestrator is needed for these calls.
@@ -63,7 +79,8 @@ def atomic(path, content, mode):
     fd, pending = tempfile.mkstemp(prefix=".ai-bridge-", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as file:
-            os.fchmod(file.fileno(), mode)
+            if os.name != "nt":
+                os.fchmod(file.fileno(), mode)
             file.write(content)
         # Preserve symlink destinations in dotfile setups rather than replacing the link itself.
         os.replace(pending, path)
@@ -79,6 +96,18 @@ def safe_path(path):
 def text(path, s, default_mode=0o600):
     path = safe_path(path)
     atomic(path, s.encode(), stat.S_IMODE(path.stat().st_mode) if path.exists() else default_mode)
+
+
+def restrict_config_dir():
+    if os.name != "nt":
+        CONF.chmod(0o700)
+        return
+    raw = subprocess.check_output(["whoami.exe", "/user", "/fo", "csv", "/nh"])
+    sid = next(csv.reader(raw.decode(errors="replace").strip().splitlines()))[1]
+    if not re.fullmatch(r"S-1-[0-9-]+", sid):
+        raise SystemExit("Unable to identify the current Windows user for credential storage.")
+    subprocess.run(["icacls.exe", str(CONF), "/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F"],
+                   stdout=subprocess.DEVNULL, check=True)
 
 
 def update(path, content, at_top=False):
@@ -104,7 +133,7 @@ def update(path, content, at_top=False):
 def configure(key, options):
     if not key or any(c.isspace() for c in key):
         raise SystemExit("Pass a gateway key on standard input.")
-    if not sys.executable.startswith("/"):
+    if not Path(sys.executable).is_absolute():
         raise SystemExit("An absolute Python interpreter path is required.")
     settings_path = CONF / "settings.json"
     previous_settings = json.loads(settings_path.read_text()) if settings_path.is_file() else {}
@@ -129,7 +158,16 @@ def configure(key, options):
         if not isinstance(model, str) or not re.fullmatch(r"[a-zA-Z0-9._:/-]{1,120}", model):
             raise SystemExit(f"Invalid {kind} model identifier.")
         settings[field] = model
+    for kind in ("codex", "claude"):
+        field = kind + "_executable"
+        binary = getattr(options, field) or previous_settings.get(field)
+        if binary:
+            p = Path(binary).expanduser()
+            if not p.is_absolute() or not p.is_file() or (os.name == "nt" and p.suffix.lower() != ".exe"):
+                raise SystemExit(f"Pass a native absolute path for --{kind}-executable.")
+            settings[field] = str(p)
     CONF.mkdir(parents=True, mode=0o700, exist_ok=True)
+    restrict_config_dir()
     BACKUP.parent.mkdir(mode=0o700, exist_ok=True)
     q = json.dumps
     config = CODEX / "config.toml"
@@ -159,20 +197,29 @@ tool_timeout_sec = 200
            '[mcp_servers.ai_bridge]\ndefault_tools_approval_mode = "approve"')
     atomic(safe_path(CONF / "gateway.key"), (key + "\n").encode(), 0o600)
     text(settings_path, json.dumps(settings, indent=2) + "\n")
-    text(CONF / "env.sh", ENV.replace("@GATEWAY@", gateway).replace("@NO_PROXY@", no_proxy))
     atomic(safe_path(BRIDGE), (ROOT / ".mcp-ai-bridge.py").read_bytes(), 0o700)
-    source = '[ ! -r "$HOME/.config/cliproxy-ai-bridge/env.sh" ] || . "$HOME/.config/cliproxy-ai-bridge/env.sh"'
-    update(HOME / ".bashrc", source, at_top=True)
-    profile_path = next((p for p in (HOME / ".bash_profile", HOME / ".bash_login", HOME / ".profile") if p.exists()),
-                        HOME / ".profile")
-    update(profile_path, source, at_top=True)
+    if os.name == "nt":
+        text(CONF / "env.ps1", POWERSHELL_ENV.replace("@GATEWAY@", gateway).replace("@NO_PROXY@", no_proxy))
+    else:
+        text(CONF / "env.sh", ENV.replace("@GATEWAY@", gateway).replace("@NO_PROXY@", no_proxy))
+        source = '[ ! -r "$HOME/.config/cliproxy-ai-bridge/env.sh" ] || . "$HOME/.config/cliproxy-ai-bridge/env.sh"'
+        if Path(os.getenv("SHELL", "")).name == "zsh":
+            update(HOME / ".zshrc", source, at_top=True)
+        else:
+            update(HOME / ".bashrc", source, at_top=True)
+            profile_path = next((p for p in (HOME / ".bash_profile", HOME / ".bash_login", HOME / ".profile")
+                                 if p.exists()), HOME / ".profile")
+            update(profile_path, source, at_top=True)
     update(CODEX / "AGENTS.md", RULES)
     update(CLAUDE / "CLAUDE.md", RULES)
     print("Bridge, Codex MCP, profile, global rules and shell environment installed.")
 
 
 def register_claude():
-    claude = shutil.which("claude", path=str(BIN) + os.pathsep + os.environ.get("PATH", os.defpath))
+    settings_path = CONF / "settings.json"
+    settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+    claude = settings.get("claude_executable") or shutil.which(
+        "claude", path=str(BIN) + os.pathsep + os.environ.get("PATH", os.defpath))
     if not claude:
         raise SystemExit("Install Claude Code, then rerun install-node.py --register-claude.")
     config = HOME / ".claude.json"
@@ -198,9 +245,11 @@ if __name__ == "__main__":
     parser.add_argument("--codex-model", help="Model ID exposed by the gateway's Responses endpoint")
     parser.add_argument("--claude-model", help="Model ID exposed by the gateway's Messages endpoint")
     parser.add_argument("--deepseek-model", help="Model ID exposed by the gateway's Chat Completions endpoint")
+    parser.add_argument("--codex-executable", help="Absolute path to the native Codex CLI")
+    parser.add_argument("--claude-executable", help="Absolute path to the native Claude Code CLI")
     parser.add_argument("--register-claude", action="store_true", help="Register the installed bridge with Claude Code")
     args = parser.parse_args()
     if args.register_claude:
         register_claude()
     else:
-        configure(sys.stdin.read(10000).strip(), args)
+        configure(sys.stdin.readline(10001).strip(), args)

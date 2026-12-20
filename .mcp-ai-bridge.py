@@ -34,7 +34,7 @@ class BridgeError(Exception):
 
 def gateway_key():
     if KEY_FILE.is_file():
-        if KEY_FILE.stat().st_mode & 0o077:
+        if os.name != "nt" and KEY_FILE.stat().st_mode & 0o077:
             raise BridgeError("gateway.key must have mode 0600.")
         key = KEY_FILE.read_text(encoding="utf-8").strip()
     else:
@@ -89,7 +89,7 @@ def normalize(args, name):
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > MAX_PROMPT:
         raise BridgeError(f"prompt must contain 1 to {MAX_PROMPT} characters.")
     def absolute(value):
-        if not isinstance(value, str) or not value.startswith("/") or "\0" in value:
+        if not isinstance(value, str) or "\0" in value or not Path(value).is_absolute():
             raise BridgeError("workdir and files must be absolute paths.")
         try:
             return Path(value).resolve(strict=True)
@@ -127,19 +127,33 @@ def child_prompt(prompt, workdir, files, allow_write, depth):
 
 
 def cli_run(cmd, workdir, env, prompt, timeout=180):
-    if not shutil.which(cmd[0], path=env["PATH"]):
+    executable = shutil.which(cmd[0], path=env["PATH"])
+    if not executable:
         raise BridgeError(f"{cmd[0]} CLI is not installed or not on PATH.")
+    if os.name == "nt" and Path(executable).suffix.lower() != ".exe":
+        raise BridgeError("Use the native .exe executable on Windows.")
+    cmd = [executable, *cmd[1:]]
+    process_group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+                     if os.name == "nt" else {"start_new_session": True})
     # Keep binary banners and status output out of the MCP stdout stream.
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         with subprocess.Popen(cmd, cwd=workdir, env=env, stdin=subprocess.PIPE, stdout=out,
-                              stderr=err, start_new_session=True) as proc:
+                              stderr=err, **process_group) as proc:
             try:
                 proc.communicate(prompt.encode("utf-8"), timeout=timeout)
             except subprocess.TimeoutExpired:
                 try:
-                    os.killpg(proc.pid, signal.SIGKILL)
+                    if os.name == "nt":
+                        subprocess.run(["taskkill.exe", "/T", "/F", "/PID", str(proc.pid)],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                        if proc.poll() is None:
+                            proc.kill()
+                    else:
+                        os.killpg(proc.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+                except (OSError, subprocess.TimeoutExpired):
+                    proc.kill()
                 proc.communicate()
                 raise BridgeError(f"{cmd[0]} exceeded {timeout} seconds.") from None
         out.seek(0)
@@ -160,10 +174,11 @@ def cli_run(cmd, workdir, env, prompt, timeout=180):
 
 
 def ask_codex(prompt, workdir, files, allow_write, depth):
-    env, _ = environment(depth)
+    env, settings = environment(depth)
     with tempfile.TemporaryDirectory(prefix="ai-bridge-codex-") as tmp:
         result = Path(tmp) / "answer.txt"
-        cmd = ["codex", "-a", "never", "exec", "--profile", "cliproxy-ai-bridge", "--ephemeral",
+        cmd = [settings.get("codex_executable") or "codex", "-a", "never", "exec", "--profile",
+               "cliproxy-ai-bridge", "--ephemeral",
                "--skip-git-repo-check", "--color", "never", "--sandbox",
                "workspace-write" if allow_write else "read-only", "--output-last-message", str(result), "-"]
         cli_run(cmd, workdir, env, child_prompt(prompt, workdir, files, allow_write, depth))
@@ -179,7 +194,7 @@ def ask_claude(prompt, workdir, files, allow_write, depth):
     builtin = "Read,Glob,Grep,Edit,Write" if allow_write else "Read,Glob,Grep"
     mcp = {"mcpServers": {MCP_NAME: {"type": "stdio", "command": sys.executable, "args": [BRIDGE]}}}
     allowed = ",".join("mcp__" + MCP_NAME + "__" + name for name in TOOL_NAMES)
-    cmd = ["claude", "-p", "--model", settings["claude_model"], "--output-format", "json",
+    cmd = [settings.get("claude_executable") or "claude", "-p", "--model", settings["claude_model"], "--output-format", "json",
            "--no-session-persistence", "--tools", builtin, "--permission-mode",
            "acceptEdits" if allow_write else "default",
            "--strict-mcp-config", "--mcp-config", json.dumps(mcp), "--allowedTools", allowed]
@@ -324,4 +339,6 @@ if __name__ == "__main__":
         except (ValueError, RecursionError):
             reply = rpc_error(None, -32700, "Parse error")
         if reply is not None:
-            print(json.dumps(reply, ensure_ascii=False, separators=(",", ":")), flush=True)
+            data = json.dumps(reply, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            sys.stdout.buffer.write(data + b"\n")
+            sys.stdout.buffer.flush()

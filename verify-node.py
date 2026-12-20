@@ -18,7 +18,7 @@ def request(id_, method, params=None):
 
 def session(*msgs, depth=0):
     env = dict(os.environ, AI_CALL_DEPTH=str(depth))
-    result = subprocess.run([sys.executable, BRIDGE], env=env, text=True, timeout=215,
+    result = subprocess.run([sys.executable, BRIDGE], env=env, encoding="utf-8", timeout=215,
                             input="\n".join(map(json.dumps, msgs)) + "\n", capture_output=True, check=True)
     return [json.loads(line) for line in result.stdout.splitlines()]
 
