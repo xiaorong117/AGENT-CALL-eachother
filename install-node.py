@@ -58,8 +58,10 @@ if (($env:PATH -split ';') -notcontains $bridgeBin) {
 """
 RULES = """## Local model collaboration
 
-- For cross-model work, use the local `ai_bridge` MCP tools: `ask_codex`, `ask_claude`, and `ask_deepseek`. Do not delegate to the same agent you are running. No SSH or external orchestrator is needed for these calls.
+- When the user asks for DeepSeek (including “让 DeepSeek 干活”), call `mcp__ai_bridge__ask_deepseek` directly. Put the complete delegated task in `prompt`. Do not select DeepSeek through `spawn_agent`, `followup_task`, or a model switch; those use a different execution path. If the MCP tool is unavailable, report that rather than silently substituting another agent.
+- For Claude and Codex collaboration, use the local `ai_bridge` MCP tools `ask_claude` and `ask_codex`. Do not delegate to the same agent you are running. No SSH or external orchestrator is needed for these calls.
 - Pass the absolute local `workdir`, a focused `prompt`, and only necessary absolute file paths in `files`. Keep file processing, code and numerical computation on this node. DeepSeek receives any listed text file contents through the gateway; omit credentials, sensitive files, and large or binary data. Prefer locally generated summaries for large datasets.
+- For a directory cleanup survey, collect a short inventory locally and give DeepSeek that inventory in the prompt or as an explicitly listed text file. DeepSeek can classify it, but cannot move or delete files. Check running jobs before touching their files or outputs.
 - Leave `allow_write` off unless the user requested edits and the delegated task needs them. Avoid two agents writing the same file at once. Do not retry a call rejected by the depth limit or reset `AI_CALL_DEPTH`.
 """
 

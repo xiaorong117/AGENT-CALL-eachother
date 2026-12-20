@@ -26,6 +26,8 @@ claude --model claude-haiku-4-5-20251001
 
 可以直接对话说：“请调用 `ai_bridge` 的 `ask_claude` 复核 /项目绝对路径/app.py，工作目录是 /项目绝对路径，使用只读模式。”也可以从 Claude Code 用同样的方式调用 `ask_codex`。
 
+从 Codex 或 VS Code 对话里点名 DeepSeek 时，使用 `mcp__ai_bridge__ask_deepseek`。Codex 内置的子代理和这个 MCP 工具是两条独立路径。目录整理可以先在本机生成简短清单，交给 DeepSeek 分类；DeepSeek 不直接操作文件。
+
 原生 Windows：在 PowerShell 中加载本机环境，再进入原生 Windows 路径：
 
 ```powershell
