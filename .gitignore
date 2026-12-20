@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.env
+.env.*
+gateway.key
+.claude/
+.claude.json
+.codex/
+.config/cliproxy-ai-bridge/
