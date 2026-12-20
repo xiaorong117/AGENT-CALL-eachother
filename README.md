@@ -28,6 +28,8 @@ claude --model claude-haiku-4-5-20251001
 
 从 Codex 或 VS Code 对话里点名 DeepSeek 时，使用 `mcp__ai_bridge__ask_deepseek`。Codex 内置的子代理和这个 MCP 工具是两条独立路径。目录整理可以先在本机生成简短清单，交给 DeepSeek 分类；DeepSeek 不直接操作文件。
 
+如果旧会话没有加载 MCP 工具，可以在执行节点的终端用 `python3 ~/.mcp-ask-deepseek.py --workdir /项目绝对路径 --prompt "任务" --file /项目绝对路径/清单.txt` 调用同一个 DeepSeek 工具。没有要传的文件时省略 `--file`；Windows 用本机安装的 Python 和 Windows 绝对路径。
+
 原生 Windows：在 PowerShell 中加载本机环境，再进入原生 Windows 路径：
 
 ```powershell
@@ -45,7 +47,7 @@ claude --model claude-haiku-4-5-20251001
 ## 在执行节点安装
 
 1. 在节点上安装 Python 3.11+、Codex CLI（需支持配置层 `--profile NAME`）和 [Claude Code](https://code.claude.com/docs/en/setup)。Windows 使用原生 `codex.exe` 和 `claude.exe`；如果它们不在 PATH，可向安装脚本传入 `--codex-executable` 或 `--claude-executable`。
-2. 在节点上克隆本仓库，或将本目录下的 `.mcp-ai-bridge.py`、`install-node.py`、`verify-node.py` 和 `verify-live.py` 一起复制到节点上的同一个目录。
+2. 在节点上克隆本仓库，或将本目录下的 `.mcp-ai-bridge.py`、`ask-deepseek.py`、`install-node.py`、`verify-node.py` 和 `verify-live.py` 一起复制到节点上的同一个目录。
 3. 把下例中的 `http://proxy-host:8317` 换成实际网关地址（不带 `/v1`）。如果节点就是运行网关的 Mac，可以使用 `http://127.0.0.1:8317`；其他节点使用可达的网关地址。安装程序将密钥保存在本机独立文件中，POSIX 系统用 `0600` 权限，Windows 用仅当前用户可访问的目录 ACL。
 
 ```bash

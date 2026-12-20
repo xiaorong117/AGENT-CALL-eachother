@@ -58,10 +58,11 @@ if (($env:PATH -split ';') -notcontains $bridgeBin) {
 """
 RULES = """## Local model collaboration
 
-- When the user asks for DeepSeek (including “让 DeepSeek 干活”), call `mcp__ai_bridge__ask_deepseek` directly. Put the complete delegated task in `prompt`. Do not select DeepSeek through `spawn_agent`, `followup_task`, or a model switch; those use a different execution path. If the MCP tool is unavailable, report that rather than silently substituting another agent.
+- When the user asks for DeepSeek (including “让 DeepSeek 干活”), call `mcp__ai_bridge__ask_deepseek` directly with the full task in `prompt`. Do not select DeepSeek through `spawn_agent`, `followup_task`, or a model switch. If the current tool picker lacks the MCP tool, its read-only terminal entry point calls the same local MCP server: `python3 "$HOME/.mcp-ask-deepseek.py" --workdir /absolute/project --prompt "task text" --file /absolute/inventory.txt`. Omit `--file` when no file is needed. If neither route is available, tell the user; do not silently substitute yourself or another agent.
 - For Claude and Codex collaboration, use the local `ai_bridge` MCP tools `ask_claude` and `ask_codex`. Do not delegate to the same agent you are running. No SSH or external orchestrator is needed for these calls.
 - Pass the absolute local `workdir`, a focused `prompt`, and only necessary absolute file paths in `files`. Keep file processing, code and numerical computation on this node. DeepSeek receives any listed text file contents through the gateway; omit credentials, sensitive files, and large or binary data. Prefer locally generated summaries for large datasets.
 - For a directory cleanup survey, collect a short inventory locally and give DeepSeek that inventory in the prompt or as an explicitly listed text file. DeepSeek can classify it, but cannot move or delete files. Check running jobs before touching their files or outputs.
+- A request for DeepSeek to delete, move, or empty a trash folder does not authorize the primary agent to carry out that deletion when DeepSeek cannot. Tell the user what DeepSeek can review and obtain a distinct request before destructive work.
 - Leave `allow_write` off unless the user requested edits and the delegated task needs them. Avoid two agents writing the same file at once. Do not retry a call rejected by the depth limit or reset `AI_CALL_DEPTH`.
 """
 
@@ -200,6 +201,7 @@ tool_timeout_sec = 200
     atomic(safe_path(CONF / "gateway.key"), (key + "\n").encode(), 0o600)
     text(settings_path, json.dumps(settings, indent=2) + "\n")
     atomic(safe_path(BRIDGE), (ROOT / ".mcp-ai-bridge.py").read_bytes(), 0o700)
+    atomic(safe_path(HOME / ".mcp-ask-deepseek.py"), (ROOT / "ask-deepseek.py").read_bytes(), 0o700)
     if os.name == "nt":
         text(CONF / "env.ps1", POWERSHELL_ENV.replace("@GATEWAY@", gateway).replace("@NO_PROXY@", no_proxy))
     else:
