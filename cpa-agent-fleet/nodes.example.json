@@ -1,0 +1,8 @@
+{
+  "gateway": "100.64.0.10:8317",
+  "nodes": [
+    { "id": "local-mac", "label": "Mac 本机", "platform": "mac" },
+    { "id": "windows-example", "label": "Windows 工作站", "platform": "windows", "ssh": "my-workstation" },
+    { "id": "wsl-example", "label": "WSL 工作站", "platform": "wsl", "ssh": "my-workstation-wsl", "jump": "my-jump-host" }
+  ]
+}

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Agent 节点管理</title>
+  <link rel="stylesheet" href="./app.css">
+  <script src="./credentials.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+<main class="shell">
+  <header class="top">
+    <div class="top-title">
+      <p class="eyebrow">CPA 插件 · Agent Fleet</p>
+      <h1>Agent 节点管理</h1>
+      <p class="lede">一个模型网关，多台执行节点。代码、文件与模型协作都在节点本机完成。</p>
+    </div>
+    <div class="top-actions">
+      <button id="forget-top" class="quiet danger" type="button" hidden>忘记已保存密钥</button>
+      <button id="lock" type="button" hidden>锁定</button>
+    </div>
+  </header>
+
+  <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+  <section id="gate" class="gate" aria-labelledby="gate-title">
+    <div class="gate-copy">
+      <h2 id="gate-title">连接 CPA 管理接口</h2>
+      <p>使用登录 CPA 管理台时的管理密钥。默认只保留在本页内存中，锁定或关闭页面即清除。</p>
+    </div>
+    <form id="unlock" class="access" novalidate>
+      <label class="field-label" for="key">CPA 管理密钥</label>
+      <div class="input-group">
+        <input id="key" type="password" placeholder="输入管理密钥" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="gate-status">
+        <button id="connect" class="primary" type="submit">连接</button>
+      </div>
+      <div class="remember">
+        <label class="check"><input id="remember" type="checkbox" aria-describedby="remember-note"><span>在此浏览器记住管理密钥</span></label>
+        <p id="remember-note" class="fine"></p>
+      </div>
+      <div id="saved-row" class="saved-row" hidden>
+        <span id="saved-text" class="fine"></span>
+        <span class="saved-actions">
+          <button id="use-saved" class="link" type="button">使用已保存密钥连接</button>
+          <button id="forget" class="link danger" type="button">忘记已保存密钥</button>
+        </span>
+      </div>
+      <p id="gate-status" class="gate-status" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <section id="dashboard" hidden>
+    <div class="tabs" role="tablist" aria-label="管理视图">
+      <button id="tab-nodes" class="tab" type="button" role="tab" data-view="nodes" aria-controls="view-nodes" aria-selected="true">Agent 节点</button>
+      <button id="tab-models" class="tab" type="button" role="tab" data-view="models" aria-controls="view-models" aria-selected="false" tabindex="-1">模型配置</button>
+    </div>
+
+    <!-- ======================= Agent 节点 ======================= -->
+    <div id="view-nodes" class="view" role="tabpanel" aria-labelledby="tab-nodes">
+      <div class="stats" role="group" aria-label="节点摘要">
+        <article><span>在线节点</span><strong id="n-online">—</strong><small id="n-online-note">本机进程或 SSH 可达</small></article>
+        <article><span>可升级 CLI</span><strong id="n-upgradable">—</strong><small id="n-upgradable-note">与官方最新稳定版比较</small></article>
+        <article><span>MCP 已注册</span><strong id="n-mcp">—</strong><small id="n-mcp-note">Codex 可找到 ai_bridge</small></article>
+        <article><span>Codex 最新稳定版</span><strong id="n-latest">—</strong><small id="n-release">来自 OpenAI 官方发布</small></article>
+      </div>
+
+      <section class="board" aria-labelledby="n-title">
+        <header class="board-head">
+          <div><h2 id="n-title">执行节点</h2><p>Codex CLI 与桌面后台分开显示和管理。</p></div>
+          <div class="head-tools"><span id="n-updated" class="muted"></span><button id="n-refresh" type="button" disabled>检测全部</button></div>
+        </header>
+
+        <div class="upgrade-bar">
+          <div class="upgrade-copy">
+            <strong>升级 Codex CLI</strong>
+            <p id="n-bulk-reason" class="bulk-why">尚未读取节点状态</p>
+            <p class="fine">单节点升级和一键批量升级都只更新 Codex CLI，不会替换或重启桌面后台；桌面后台需要在节点上按原来的启动方式单独更新。</p>
+          </div>
+          <button id="n-bulk" class="primary" type="button" disabled aria-describedby="n-bulk-reason">一键升级全部可升级 CLI</button>
+        </div>
+
+        <!-- 窄屏下 CSS 会把表格改成卡片式行；显式 ARIA 角色保证改变 display 后读屏仍按表格朗读 -->
+        <div class="table-wrap" role="region" aria-label="执行节点列表" tabindex="0">
+          <table class="fleet" role="table">
+            <caption class="sr">执行节点状态</caption>
+            <thead role="rowgroup">
+              <tr role="row"><th scope="col" role="columnheader">节点</th><th scope="col" role="columnheader">Codex CLI</th><th scope="col" role="columnheader">桌面后台</th><th scope="col" role="columnheader">Claude Code</th><th scope="col" role="columnheader">网关</th><th scope="col" role="columnheader">MCP</th><th scope="col" role="columnheader"><span class="sr">操作</span></th></tr>
+            </thead>
+            <tbody id="n-rows" role="rowgroup"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- ======================= 模型配置 ======================= -->
+    <div id="view-models" class="view" role="tabpanel" aria-labelledby="tab-models" hidden>
+      <section class="gateway-bar" aria-labelledby="m-gw-title">
+        <div class="gw-state">
+          <div class="gw-title"><h2 id="m-gw-title">Mac 模型网关</h2><span id="m-gw-pill" class="pill neutral">未检测</span></div>
+          <p id="m-gw-detail">尚未读取</p>
+        </div>
+        <div class="head-tools"><span id="m-updated" class="muted"></span><button id="m-refresh" type="button">重新扫描</button></div>
+      </section>
+
+      <div class="stats" role="group" aria-label="模型配置摘要">
+        <article><span>网关实时模型</span><strong id="m-s-gw">—</strong><small id="m-s-gw-note">Mac 网关 /v1/models</small></article>
+        <article><span>已读取节点</span><strong id="m-s-scanned">—</strong><small id="m-s-scanned-note">读取各节点本地 Codex 配置</small></article>
+        <article><span>目录与 Mac 一致</span><strong id="m-s-catalog">—</strong><small id="m-s-catalog-note">以 Mac 本机目录为准</small></article>
+        <article><span>指向同一网关</span><strong id="m-s-gateway">—</strong><small id="m-s-gateway-note">Codex base_url 指向 Mac 网关</small></article>
+      </div>
+
+      <div class="split">
+        <section class="board gw-panel" aria-labelledby="m-list-title">
+          <header class="board-head"><div><h2 id="m-list-title">网关模型</h2><p>Mac 网关此刻返回的模型 ID。</p></div></header>
+          <div class="search">
+            <label for="m-search" class="sr">搜索网关模型</label>
+            <input id="m-search" type="search" placeholder="搜索模型 ID 或提供方" autocomplete="off" spellcheck="false">
+            <label for="m-filter" class="sr">筛选网关模型</label>
+            <select id="m-filter">
+              <option value="all">全部模型</option>
+              <option value="catalog">在 Mac 本地目录中</option>
+              <option value="gateway-only">不在 Mac 本地目录中</option>
+              <option value="default">被节点设为默认</option>
+            </select>
+            <p id="m-gw-count" class="fine" aria-live="polite"></p>
+          </div>
+          <div id="m-gw-list" class="gw-list" role="region" tabindex="0" aria-label="网关模型列表"></div>
+        </section>
+
+        <section class="board" aria-labelledby="m-cards-title">
+          <header class="board-head"><div><h2 id="m-cards-title">节点模型配置</h2><p>名称完全相同才算同一模型。仅出现在一处的名称不代表可以互换。</p></div></header>
+          <div id="m-cards" class="node-cards"></div>
+        </section>
+      </div>
+
+      <section class="board change" aria-labelledby="change-title">
+        <header class="board-head"><div><h2 id="change-title">调整节点的 Codex 模型配置</h2><p>先预览、再确认应用。只改写所选节点本地的 Codex 配置文件（写入前自动备份），不修改 CPA 上游配置或凭据，也不重启任何服务。</p></div></header>
+        <div class="change-body">
+          <fieldset class="modes">
+            <legend>1 · 操作</legend>
+            <label class="mode"><input type="radio" name="m-mode" value="catalog" checked><span><strong>统一模型目录</strong><small>以 Mac 本机当前的 Codex 模型目录为来源，覆盖所选节点的本地模型目录文件。不改默认模型；Mac 本机不能作为目标。</small></span></label>
+            <label class="mode"><input type="radio" name="m-mode" value="default"><span><strong>设置默认模型</strong><small>把所选模型写入所选节点 Codex 配置的默认模型。模型必须在 Mac 网关实时列表和节点本地目录中。</small></span></label>
+          </fieldset>
+          <fieldset class="targets">
+            <legend>2 · 目标节点</legend>
+            <div class="target-tools"><button id="m-all" class="quiet sm" type="button">全选可用</button><button id="m-none" class="quiet sm" type="button">清空</button></div>
+            <div id="m-targets" class="target-list"></div>
+          </fieldset>
+          <div id="m-pick" class="model-pick" hidden>
+            <label for="m-model">3 · 默认模型</label>
+            <select id="m-model" aria-describedby="m-model-hint"></select>
+            <small id="m-model-hint"></small>
+          </div>
+        </div>
+        <div class="change-actions">
+          <button id="m-preview" class="accent" type="button" disabled aria-describedby="m-preview-why">预览变更</button>
+          <div class="change-status">
+            <span id="m-preview-why" class="fine"></span>
+            <span id="m-flash" class="flash" role="status" aria-live="polite" hidden></span>
+          </div>
+        </div>
+
+        <div id="m-plan" class="plan" role="region" aria-labelledby="m-plan-title" hidden>
+          <header class="plan-head">
+            <div><h3 id="m-plan-title">预览 · 尚未应用</h3><small id="m-plan-meta"></small></div>
+            <div id="m-plan-counts" class="plan-counts"></div>
+          </header>
+          <ul id="m-plan-list" class="plan-list"></ul>
+          <p class="callout">应用后，已经打开的 Codex 会话可能仍使用旧配置；请在目标节点新开会话读取新的模型目录或默认模型。</p>
+          <div class="plan-foot">
+            <p id="m-plan-why" class="fine" role="status" aria-live="polite"></p>
+            <div class="plan-actions">
+              <button id="m-discard" class="quiet" type="button">放弃预览</button>
+              <button id="m-repreview" type="button" hidden>重新预览</button>
+              <button id="m-apply" class="primary" type="button" disabled aria-describedby="m-plan-why">确认应用…</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="m-result" class="plan" role="region" aria-labelledby="m-result-title" hidden>
+          <header class="plan-head">
+            <div><h3 id="m-result-title">应用结果</h3><small id="m-result-meta"></small></div>
+            <progress id="m-progress" max="1" value="0" aria-label="应用进度"></progress>
+          </header>
+          <ul id="m-result-list" class="plan-list"></ul>
+          <div class="plan-foot">
+            <p class="fine">结果以节点写入后重新读取的配置为准。</p>
+            <div class="plan-actions"><button id="m-result-close" class="quiet" type="button">关闭结果</button></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <footer class="flow" aria-label="协作方式">
+    <p><strong>主力模型</strong>在项目所在节点启动 Codex 或 Claude，保留当前对话的模型。</p>
+    <p><strong>本机 MCP</strong><code>ask_codex</code> · <code>ask_claude</code> · <code>ask_deepseek</code>，最多两层调用。</p>
+    <p><strong>统一网关</strong>模型请求走 CPA。管理页用 SSH 检测和安装，协作时无需跨节点传文件。</p>
+  </footer>
+</main>
+
+<dialog id="ask" aria-labelledby="ask-title">
+  <h2 id="ask-title"></h2>
+  <p id="ask-intro"></p>
+  <ul id="ask-list" class="ask-list"></ul>
+  <div id="ask-notes" class="ask-notes"></div>
+  <div class="dialog-actions"><button id="ask-cancel" type="button">取消</button><button id="ask-ok" class="primary" type="button">确认</button></div>
+</dialog>
+
+<dialog id="details" aria-labelledby="detail-title">
+  <h2 id="detail-title">节点详情</h2>
+  <dl id="detail-content" class="detail-list"></dl>
+  <div class="dialog-actions"><button id="detail-close" type="button">关闭</button></div>
+</dialog>
+</body>
+</html>
